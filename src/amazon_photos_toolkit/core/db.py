@@ -154,21 +154,16 @@ class CoreStore:
             return int(conn.execute(sql).fetchone()["c"])
 
     def sum_media_bytes(self, node_ids: list[str]) -> int:
-        """Return total size in bytes for a batch of node_ids in a single query."""
+        """Return total size in bytes for a batch of node_ids in a single static query."""
         if not node_ids:
             return 0
-        total = 0
-        # Chunk into groups of 500 to stay safely below SQLite's parameter limit
         with self.connect() as conn:
-            for start in range(0, len(node_ids), 500):
-                chunk = node_ids[start : start + 500]
-                placeholders = ",".join("?" for _ in chunk)
-                row = conn.execute(
-                    f"SELECT COALESCE(SUM(size), 0) AS total FROM media_nodes WHERE node_id IN ({placeholders})",
-                    chunk,
-                ).fetchone()
-                total += int(row["total"])
-        return total
+            row = conn.execute(
+                "SELECT COALESCE(SUM(size), 0) AS total FROM media_nodes "
+                "WHERE node_id IN (SELECT value FROM json_each(?))",
+                (json.dumps(node_ids),),
+            ).fetchone()
+            return int(row["total"])
 
     def upsert_catalog_df(self, df: pd.DataFrame, thumb_dir: Path | None = None) -> int:
         """Upsert rows from a catalog DataFrame while preserving cached phash and sharpness_score."""
@@ -279,16 +274,12 @@ class CoreStore:
         media_type: str | None = None,
         include_trashed: bool = False,
     ) -> list[dict[str, Any]]:
-        clauses = []
-        params: list[Any] = []
-        if not include_trashed:
-            clauses.append("trashed = 0")
-        if media_type:
-            clauses.append("media_type = ?")
-            params.append(media_type)
-        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         with self.connect() as conn:
-            rows = conn.execute(f"SELECT * FROM media_nodes{where}", params).fetchall()
+            rows = conn.execute(
+                "SELECT * FROM media_nodes "
+                "WHERE (? = 1 OR trashed = 0) AND (? IS NULL OR media_type = ?)",
+                (1 if include_trashed else 0, media_type, media_type),
+            ).fetchall()
             return [dict(r) for r in rows]
 
     def get_media_node(self, node_id: str) -> dict[str, Any] | None:
