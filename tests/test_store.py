@@ -1,4 +1,4 @@
-"""Unit tests for SQLite DedupStore persistence and legacy parquet migration."""
+"""Unit tests for CoreStore + DedupStore SQLite persistence and legacy parquet migration."""
 
 from __future__ import annotations
 
@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pandas as pd
 
-from amazon_photos_dedup.detectors import enrich_groups
-from amazon_photos_dedup.detectors.exact import find_exact_duplicates
-from amazon_photos_dedup.store import DedupStore
+from amazon_photos_toolkit.core.db import CoreStore
+from amazon_photos_toolkit.modules.dedup.detectors import enrich_groups
+from amazon_photos_toolkit.modules.dedup.detectors.exact import find_exact_duplicates
+from amazon_photos_toolkit.modules.dedup.store import DedupStore
 
 
 def test_store_lifecycle_and_migration(tmp_path: Path) -> None:
@@ -23,43 +24,51 @@ def test_store_lifecycle_and_migration(tmp_path: Path) -> None:
     )
     df.to_parquet(parquet_path, index=False)
 
-    store = DedupStore(db_path)
-    migrated = store.migrate_legacy_parquet(parquet_path)
+    core_db = CoreStore(db_path)
+    dedup_store = DedupStore(core_db)
+
+    migrated = core_db.migrate_legacy_parquet(parquet_path)
     assert migrated == 2
-    assert store.count_media() == 2
+    assert core_db.count_media() == 2
 
     # Caching phash & sharpness survives subsequent upsert
-    store.update_visual_features([("p1", "ff00ff00ff00ff00", 123.4, "")])
-    store.upsert_catalog_df(df)
-    p1 = store.get_media_node("p1")
+    core_db.update_visual_features([("p1", "ff00ff00ff00ff00", 123.4, "")])
+    core_db.upsert_catalog_df(df)
+    p1 = core_db.get_media_node("p1")
     assert p1 is not None
     assert p1["phash"] == "ff00ff00ff00ff00"
     assert abs(p1["sharpness_score"] - 123.4) < 0.01
 
-    # Groups + selections + ignored_pairs
-    nodes = store.get_media_nodes()
+    # Groups + O(1) get_group + bulk sum_media_bytes + selections + ignored_pairs
+    assert core_db.sum_media_bytes(["p1", "p2"]) == 4000
+    nodes = core_db.get_media_nodes()
     exact_groups, _ = find_exact_duplicates(nodes)
-    store.replace_groups(enrich_groups(exact_groups))
+    dedup_store.replace_groups(enrich_groups(exact_groups))
 
-    store.set_selection("p2", True, exact_groups[0]["group_id"])
-    assert store.get_selected_trash_ids() == ["p2"]
+    single = dedup_store.get_group(exact_groups[0]["group_id"])
+    assert single is not None
+    assert single["group_id"] == exact_groups[0]["group_id"]
 
-    pair_key = store.ignore_group(exact_groups[0]["group_id"], ["p1", "p2"])
-    assert store.get_selected_trash_ids() == []
-    assert len(store.get_groups(include_ignored=False)) == 0
-    assert len(store.get_groups(include_ignored=True)) == 1
+    dedup_store.set_selection("p2", True, exact_groups[0]["group_id"])
+    assert dedup_store.get_selected_trash_ids() == ["p2"]
 
-    store.unignore_group(pair_key)
-    assert len(store.get_groups(include_ignored=False)) == 1
+    pair_key = dedup_store.ignore_group(exact_groups[0]["group_id"], ["p1", "p2"])
+    assert dedup_store.get_selected_trash_ids() == []
+    assert len(dedup_store.get_groups(include_ignored=False)) == 0
+    assert len(dedup_store.get_groups(include_ignored=True)) == 1
 
-    # Audit log
-    run_id = store.record_audit_run("trash", ["p2"], total_bytes=2000)
-    run = store.get_audit_run(run_id)
+    dedup_store.unignore_group(pair_key)
+    assert len(dedup_store.get_groups(include_ignored=False)) == 1
+
+    # Audit log with module_id
+    run_id = core_db.record_audit_run("trash", ["p2"], total_bytes=2000, module_id="dedup")
+    run = core_db.get_audit_run(run_id)
     assert run is not None
     assert run["node_ids"] == ["p2"]
+    assert run["module_id"] == "dedup"
     assert run["status"] == "completed"
 
-    store.mark_audit_restored(run_id)
-    run_after = store.get_audit_run(run_id)
+    core_db.mark_audit_restored(run_id)
+    run_after = core_db.get_audit_run(run_id)
     assert run_after is not None
     assert run_after["status"] == "restored"

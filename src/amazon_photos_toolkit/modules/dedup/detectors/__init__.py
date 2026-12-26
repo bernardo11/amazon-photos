@@ -2,12 +2,30 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
-from amazon_photos_dedup.store import format_size, safe_int, safe_str
+from amazon_photos_toolkit.core.utils import format_size, safe_int, safe_str
+
+TIER_ORDER: dict[str, int] = {
+    "exact": 0,
+    "identical": 1,
+    "near": 2,
+    "different": 3,
+    "video": 4,
+}
+
+
+@dataclass
+class DetectionResult:
+    """Standardized return type for duplicate detection strategies."""
+
+    groups: list[dict[str, Any]] = field(default_factory=list)
+    feature_updates: list[tuple[str, str | None, float | None, str | None]] = field(default_factory=list)
+    matched_node_ids: set[str] = field(default_factory=set)
 
 
 def node_to_item(
@@ -41,7 +59,7 @@ def node_to_item(
         "date": safe_str(node.get("capture_date")),
         "day": safe_str(node.get("capture_day")),
         "sharpness": round(float(sharpness), 1) if sharpness is not None else None,
-        "thumb": f"/api/thumb/{nid}?width=384",
+        "thumb": f"/api/core/thumb/{nid}?width=384",
         "suggested_remove": suggested_remove,
         "phash_dist": phash_dist,
     }
@@ -49,7 +67,6 @@ def node_to_item(
 
 def enrich_groups(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Enrich duplicate groups with tiers, savings, sharpness winner, and comparative deltas."""
-    tier_order = {"exact": 0, "identical": 1, "near": 2, "different": 3, "video": 4}
     enriched: list[dict[str, Any]] = []
 
     for g in groups:
@@ -89,7 +106,6 @@ def enrich_groups(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
         ]
         max_sharp = max(sharp_vals) if len(sharp_vals) >= 2 else None
         min_sharp = min(sharp_vals) if len(sharp_vals) >= 2 else None
-        # Only highlight "Mais nítida" if there is a meaningful difference (>= 8%)
         has_sharp_winner = (
             max_sharp is not None
             and min_sharp is not None
@@ -122,6 +138,6 @@ def enrich_groups(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
         enriched.append(g_copy)
 
     enriched.sort(
-        key=lambda g: (tier_order.get(g["tier"], 9), -int(g["savings_bytes"]), g.get("day", "")),
+        key=lambda g: (TIER_ORDER.get(g["tier"], 9), -int(g["savings_bytes"]), g.get("day", "")),
     )
     return enriched

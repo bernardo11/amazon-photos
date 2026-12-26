@@ -3,16 +3,16 @@ requires = ["setuptools>=68.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "amazon-photos-dedup"
-version = "0.1.0"
-description = "Safe duplicate photo and video detector with visual review UI for Amazon Photos"
+name = "amazon-photos-toolkit"
+version = "0.2.0"
+description = "Modular open-source CLI and local web multi-utility suite for Amazon Photos (starting with Duplicate Finder)"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.11"
 authors = [
-    {name = "Amazon Photos Dedup Contributors"}
+    {name = "Amazon Photos Toolkit Contributors"}
 ]
-keywords = ["amazon-photos", "duplicates", "phash", "deduplication", "fastapi", "sqlite"]
+keywords = ["amazon-photos", "toolkit", "duplicates", "phash", "deduplication", "fastapi", "sqlite"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: End Users/Desktop",
@@ -29,8 +29,8 @@ dependencies = [
     "ImageHash>=4.3.1",
     "numpy>=1.26.0",
     "pandas>=2.2.0",
-    "pillow>=10.0.0",
-    "pyarrow>=15.0.0",
+    "pillow>=11.0.0",
+    "pyarrow>=18.0.0",
     "python-dotenv>=1.0.0",
     "tqdm>=4.66.0",
     "typer>=0.12.0",
@@ -43,14 +43,20 @@ dev = [
     "pytest-asyncio>=0.23.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/bernardo11/amazon-photos"
+Repository = "https://github.com/bernardo11/amazon-photos"
+Issues = "https://github.com/bernardo11/amazon-photos/issues"
+
 [project.scripts]
-amazon-dedup = "amazon_photos_dedup.cli:app"
+amazon-photos = "amazon_photos_toolkit.cli:app"
+amazon-dedup = "amazon_photos_toolkit.cli:dedup_compat_app"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-amazon_photos_dedup = ["web/static/*"]
+amazon_photos_toolkit = ["core/static/*", "modules/*/static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

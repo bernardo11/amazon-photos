@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Amazon Photos Toolkit</title>
+  <link rel="stylesheet" href="/static/shell.css" />
+</head>
+<body>
+  <a class="skip-link" href="#module-root" data-shell-i18n="skip_main">Skip to main content</a>
+
+  <div class="app-layout">
+    <aside class="sidebar" aria-label="Toolkit modules">
+      <div class="sidebar-brand">
+        <span class="brand-logo" aria-hidden="true">◆</span>
+        <div>
+          <div class="brand-title">Amazon Photos</div>
+          <div class="brand-sub" id="shell-version">Toolkit</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebar-nav" aria-label="Primary navigation"></nav>
+
+      <div class="sidebar-footer">
+        <div class="safety-pill" id="sidebar-safety">Recycle Bin Only</div>
+      </div>
+    </aside>
+
+    <div class="app-main-col">
+      <header class="shell-topbar">
+        <div class="topbar-left">
+          <h1 id="topbar-title">Dashboard</h1>
+          <div class="meta" id="topbar-meta">—</div>
+        </div>
+        <div class="topbar-actions">
+          <span class="safety-pill mobile-safety" id="mobile-safety">Recycle Bin Only</span>
+          <button id="btn-theme" type="button" aria-label="Switch color theme"><span aria-hidden="true">☀️</span></button>
+          <button id="btn-lang" type="button" aria-label="Switch language (EN/PT)">EN</button>
+          <button id="btn-history" type="button" data-shell-i18n="btn_history">History / Restore</button>
+        </div>
+      </header>
+
+      <main id="module-root" class="module-root" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <!-- Shared Double-Confirmation Recycle Bin Modal -->
+  <dialog id="trash-modal" class="dialog-card" aria-labelledby="trash-modal-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h2 id="trash-modal-title" data-shell-i18n="trash_title">Move selected items to Recycle Bin</h2>
+        <button id="btn-trash-x" type="button" aria-label="Close">✕</button>
+      </div>
+      <p class="muted" id="trash-summary"></p>
+      <div class="safety-box">
+        <span data-shell-i18n="trash_safety_pre">Safety: this action ONLY calls</span> <code>ap.trash()</code>.
+        <span data-shell-i18n="trash_safety_post">No file is permanently deleted — you can restore any batch from History / Restore.</span>
+      </div>
+      <label class="confirm-label">
+        <span data-shell-i18n="trash_prompt">Type SIM to confirm:</span>
+        <input type="text" id="trash-confirm-input" autocomplete="off" placeholder="SIM" />
+      </label>
+      <div id="trash-dry-result" class="dry-result hidden" role="status"></div>
+      <div class="dialog-actions">
+        <button id="btn-trash-dry" type="button" data-shell-i18n="btn_dry">Simulate (Dry-Run)</button>
+        <button id="btn-trash-cancel" type="button" data-shell-i18n="btn_cancel">Cancel</button>
+        <button id="btn-trash-exec" type="button" class="danger-btn" disabled data-shell-i18n="btn_confirm_trash">Confirm &amp; Move</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Shared Audit History & Restore Modal -->
+  <dialog id="history-modal" class="dialog-card wide" aria-labelledby="history-modal-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h2 id="history-modal-title" data-shell-i18n="history_title">Recycle Bin History &amp; Restore</h2>
+        <button id="btn-history-close" type="button" aria-label="Close">✕</button>
+      </div>
+      <p class="muted">
+        <span data-shell-i18n="history_desc_pre">Every batch moved to Recycle Bin across all modules is logged in</span> <code>state.db</code>
+        <span data-shell-i18n="history_desc_post">and can be reverted via</span> <code>ap.restore()</code>.
+      </p>
+      <div id="history-list" class="history-list"></div>
+    </div>
+  </dialog>
+
+  <!-- Shared Accessible Restore Confirmation Modal -->
+  <dialog id="restore-modal" class="dialog-card" aria-labelledby="restore-modal-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h2 id="restore-modal-title" data-shell-i18n="restore_title">Restore batch from Recycle Bin</h2>
+        <button id="btn-restore-x" type="button" aria-label="Close">✕</button>
+      </div>
+      <p class="muted" id="restore-summary"></p>
+      <div class="safety-box">
+        <span data-shell-i18n="restore_safety_pre">This action calls</span> <code>ap.restore()</code>
+        <span data-shell-i18n="restore_safety_post">to move all files in this batch back out of the Amazon Photos Recycle Bin.</span>
+      </div>
+      <label class="confirm-label">
+        <span data-shell-i18n="trash_prompt">Type SIM to confirm:</span>
+        <input type="text" id="restore-confirm-input" autocomplete="off" placeholder="SIM" />
+      </label>
+      <div class="dialog-actions">
+        <button id="btn-restore-cancel" type="button" data-shell-i18n="btn_cancel">Cancel</button>
+        <button id="btn-restore-exec" type="button" class="ok-btn" disabled data-shell-i18n="btn_confirm_restore">Confirm &amp; Restore</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/static/shell.js"></script>
+</body>
+</html>

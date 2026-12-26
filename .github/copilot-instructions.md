@@ -26,21 +26,21 @@ See [README.md](../README.md) for user-facing installation and usage instruction
 │   └── workflows/ci.yml            → GitHub Actions CI (Python 3.11–3.13 pytest)
 ├── docs/
 │   └── feature-documentation-template.md → Template for Feature Documentation First
-├── src/amazon_photos_dedup/
+├── src/amazon_photos_toolkit/
 │   ├── __init__.py                 → Package version
-│   ├── auth.py                     → .env cookie loading, hyphen normalization, Copy as cURL parser
-│   ├── client.py                   → SafeAmazonPhotos wrapper (Python 3.13 & HTTP/1.1 workarounds)
-│   ├── store.py                    → SQLite repository (state.db) + legacy catalog.parquet migration
-│   ├── scanner.py                  → Incremental scan orchestration & workspace path resolution
-│   ├── cli.py                      → Typer CLI (scan, serve, trash, restore, status)
-│   ├── detectors/
-│   │   ├── __init__.py             → Item serialization & group enrichment (tiers, sharpness, deltas)
-│   │   ├── exact.py                → Exact MD5 photo grouping
-│   │   ├── visual.py               → Same-day pHash clustering + Laplacian sharpness scoring
-│   │   └── videos.py               → Video duplicates (MD5 + duration/size/day heuristic)
-│   └── web/
-│       ├── server.py               → FastAPI REST API + static UI serving (127.0.0.1 only)
-│       └── static/                 → index.html, styles.css, app.js (no build step)
+│   ├── cli.py                      → Root CLI (`amazon-photos` + `amazon-dedup` alias)
+│   ├── core/
+│   │   ├── auth.py                 → .env cookie loading, hyphen normalization, Copy as cURL parser
+│   │   ├── client.py               → SafeAmazonPhotos wrapper (Python 3.13 & HTTP/1.1 workarounds)
+│   │   ├── db.py                   → Shared SQLite CoreStore (media_nodes, audit_log, meta)
+│   │   ├── catalog.py              → Shared incremental catalog sync & legacy parquet migration
+│   │   ├── context.py              → AppContext DI container
+│   │   ├── registry.py             → BaseModule contract & ModuleRegistry
+│   │   ├── web.py                  → FastAPI App Shell (/api/core/* + dynamic module routers)
+│   │   └── static/                 → ES-Module App Shell (index.html, shell.css, shell.js, api.js)
+│   └── modules/
+│       ├── __init__.py             → Default built-in module registration
+│       └── dedup/                  → Module #1: Duplicate Finder (store, detectors, scanner, router, cli, static/)
 ├── tests/                          → Pytest unit, API, and static safety tests
 ├── pyproject.toml                  → Packaging, dependencies, CLI entry point, pytest config
 ├── .env.example                    → Session cookie template (never commit .env)
@@ -49,14 +49,15 @@ See [README.md](../README.md) for user-facing installation and usage instruction
 
 | Layer | Responsibility | Key File(s) |
 |---|---|---|
-| **Auth** | Load, normalize, and validate session cookies | `src/amazon_photos_dedup/auth.py` |
-| **API Client** | Safe Amazon Photos HTTP/1.1 wrapper (`trash` / `restore` / thumbnails) | `src/amazon_photos_dedup/client.py` |
-| **Persistence** | SQLite schema, idempotent upserts, selections, ignored pairs, audit log | `src/amazon_photos_dedup/store.py` |
-| **Detectors** | Pure detection algorithms (MD5, pHash + sharpness, videos) | `src/amazon_photos_dedup/detectors/` |
-| **Orchestration** | Incremental scan pipeline & legacy parquet migration | `src/amazon_photos_dedup/scanner.py` |
-| **CLI** | User-facing commands (`scan`, `serve`, `trash`, `restore`, `status`) | `src/amazon_photos_dedup/cli.py` |
-| **Web Server** | Local-only FastAPI app (`127.0.0.1`) with injected client factory | `src/amazon_photos_dedup/web/server.py` |
-| **Web UI** | Grid/Queue modes, 4-mode HD comparator, Zoom/Pan, PT/EN, Light/Dark | `src/amazon_photos_dedup/web/static/` |
+| **Auth & Config** | Env + `.env` cookies, `Settings` tunables | `src/amazon_photos_toolkit/core/auth.py`, `core/config.py` |
+| **API Client** | Composition facade `SafeAmazonPhotos` (`MediaClient` Protocol) | `src/amazon_photos_toolkit/core/client.py` |
+| **Core Persistence** | Shared SQLite `CoreStore` (`media_nodes`, `audit_log`, `meta`) | `src/amazon_photos_toolkit/core/db.py`, `core/utils.py` |
+| **Domain Services** | Centralized `RecycleBinService` (`trash` / `restore` + hooks) | `src/amazon_photos_toolkit/core/services.py` |
+| **Plugin Registry** | `BaseModule` contract & `ModuleRegistry` | `src/amazon_photos_toolkit/core/registry.py` |
+| **Web Server** | Local-only FastAPI App Shell (`127.0.0.1`, `lifespan`) | `src/amazon_photos_toolkit/core/web.py` |
+| **Web Shell UI** | Zero-build ES-Module shell (`index.html`, `shell.js`, modals) | `src/amazon_photos_toolkit/core/static/` |
+| **Dedup Module** | Exact MD5, pHash + sharpness, videos, router, CLI, ES UI | `src/amazon_photos_toolkit/modules/dedup/` |
+| **Root CLI** | `amazon-photos` (`sync`, `serve`, `status`, `restore`, modules) + `amazon-dedup` alias | `src/amazon_photos_toolkit/cli.py` |
 
 ---
 
@@ -137,7 +138,7 @@ Additionally, verify:
   3. Record a complete entry in SQLite `audit_log` (`run_id`, `action`, `node_ids`, `total_bytes`, `timestamp`) so any batch can be reverted.
 
 ### 2. Preserve Critical `amazon-photos==0.0.97` Workarounds
-Do **not** remove or regress these workarounds in `SafeAmazonPhotos` (`src/amazon_photos_dedup/client.py`) and `auth.py`:
+Do **not** remove or regress these workarounds in `_PatchedAmazonPhotos` / `SafeAmazonPhotos` (`src/amazon_photos_toolkit/core/client.py`) and `core/auth.py`:
 1. **`get_folders() -> []` override**: avoids `TypeError: 'CancelledError' object is not iterable` on Python 3.13.
 2. **`process()` override with `http2=False`, original cookies, and `max_connections=8`**: Amazon rejects HTTP/2 async requests with `401`.
 3. **Hyphenated cookie normalization**: preserve `ubid-main`/`at-main` while adding `ubid_main`/`at_main` aliases so `determine_tld()` works across `.com` and regional (`.es`, `.co.uk`, etc.) accounts.
@@ -173,7 +174,7 @@ Do **not** remove or regress these workarounds in `SafeAmazonPhotos` (`src/amazo
 
 ---
 
-## Web UI & Accessibility Guidelines (`src/amazon_photos_dedup/web/static/`)
+## Web UI & Accessibility Guidelines (`core/static/` & `modules/*/static/`)
 
 - **Zero Build Step**: Keep `index.html`, `styles.css`, and `app.js` clean, dependency-free Vanilla HTML/CSS/JS — no npm/webpack/framework overhead.
 - **Theme & Contrast (WCAG 2.2 AA)**: Every color must use CSS custom properties (`:root` and `[data-theme="light"]`) and maintain readable contrast in both Dark and Light modes.
@@ -207,13 +208,14 @@ Do **not** remove or regress these workarounds in `SafeAmazonPhotos` (`src/amazo
 
 | File | Purpose |
 |---|---|
-| [pyproject.toml](../pyproject.toml) | Package metadata, dependencies, `amazon-dedup` entry point, pytest config |
-| [src/amazon_photos_dedup/auth.py](../src/amazon_photos_dedup/auth.py) | Cookie loading, hyphen normalization, cURL parser |
-| [src/amazon_photos_dedup/client.py](../src/amazon_photos_dedup/client.py) | `SafeAmazonPhotos` wrapper (workarounds + `trash`/`restore`) |
-| [src/amazon_photos_dedup/store.py](../src/amazon_photos_dedup/store.py) | SQLite `DedupStore` + legacy parquet migration |
-| [src/amazon_photos_dedup/detectors/visual.py](../src/amazon_photos_dedup/detectors/visual.py) | pHash clustering + Laplacian sharpness variance |
-| [src/amazon_photos_dedup/web/server.py](../src/amazon_photos_dedup/web/server.py) | FastAPI REST API + HD thumbnail on-demand endpoint |
-| [tests/test_api_and_safety.py](../tests/test_api_and_safety.py) | API workflow tests + static safety invariant test |
+| [pyproject.toml](../pyproject.toml) | Package metadata, dependencies, `amazon-photos` & `amazon-dedup` entry points |
+| [src/amazon_photos_toolkit/core/auth.py](../src/amazon_photos_toolkit/core/auth.py) | 12-Factor env + `.env` cookie loading, hyphen normalization, cURL parser |
+| [src/amazon_photos_toolkit/core/client.py](../src/amazon_photos_toolkit/core/client.py) | Composition facade `SafeAmazonPhotos` + `MediaClient` Protocol |
+| [src/amazon_photos_toolkit/core/services.py](../src/amazon_photos_toolkit/core/services.py) | Centralized `RecycleBinService` (`trash`/`restore` + audit + hooks) |
+| [src/amazon_photos_toolkit/core/db.py](../src/amazon_photos_toolkit/core/db.py) | Shared SQLite `CoreStore` + bulk `sum_media_bytes` + parquet migration |
+| [src/amazon_photos_toolkit/core/web.py](../src/amazon_photos_toolkit/core/web.py) | FastAPI App Shell (`/api/core/*` + dynamic module mounting + `lifespan`) |
+| [src/amazon_photos_toolkit/modules/dedup/detectors/visual.py](../src/amazon_photos_toolkit/modules/dedup/detectors/visual.py) | pHash clustering + Laplacian sharpness variance |
+| [tests/test_api_and_safety.py](../tests/test_api_and_safety.py) | Modular API tests, pluggable module test, structural & static safety tests |
 | [.github/workflows/ci.yml](./workflows/ci.yml) | CI test matrix (Python 3.11–3.13) |
 
 ---

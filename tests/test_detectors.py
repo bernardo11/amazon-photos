@@ -1,4 +1,4 @@
-"""Unit tests for auth, exact MD5, visual pHash + sharpness, and video detectors."""
+"""Unit tests for core auth and dedup module detectors (MD5, pHash + sharpness, videos)."""
 
 from __future__ import annotations
 
@@ -6,11 +6,19 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from amazon_photos_dedup.auth import AuthError, normalize_cookies, parse_curl_cookies, validate_cookies
-from amazon_photos_dedup.detectors import enrich_groups
-from amazon_photos_dedup.detectors.exact import find_exact_duplicates
-from amazon_photos_dedup.detectors.videos import find_video_duplicates
-from amazon_photos_dedup.detectors.visual import compute_sharpness, find_visual_duplicates
+from amazon_photos_toolkit.core.auth import (
+    AuthError,
+    normalize_cookies,
+    parse_curl_cookies,
+    validate_cookies,
+)
+from amazon_photos_toolkit.modules.dedup.detectors import enrich_groups
+from amazon_photos_toolkit.modules.dedup.detectors.exact import find_exact_duplicates
+from amazon_photos_toolkit.modules.dedup.detectors.videos import find_video_duplicates
+from amazon_photos_toolkit.modules.dedup.detectors.visual import (
+    compute_sharpness,
+    find_visual_duplicates,
+)
 
 
 def _make_patterned_image(path: Path, shift: int = 0, blur_radius: float = 0.0) -> Path:
@@ -35,7 +43,9 @@ def _make_distinct_image(path: Path) -> Path:
     return path
 
 
-def test_auth_cookie_normalization_and_curl() -> None:
+def test_auth_cookie_normalization_and_curl(tmp_path: Path, monkeypatch) -> None:
+    from amazon_photos_toolkit.core.auth import load_cookies
+
     norm = normalize_cookies(
         {"session-id": "123", "ubid-main": "u1", "at-main": "a1"}
     )
@@ -52,6 +62,21 @@ def test_auth_cookie_normalization_and_curl() -> None:
     assert parsed["at-acbes"] == "at"
     assert "other" not in parsed
 
+    # 12-Factor: os.environ works without a .env file and overrides .env entries
+    monkeypatch.setenv("session-id", "env-sess")
+    monkeypatch.setenv("ubid-main", "env-ubid")
+    monkeypatch.setenv("at-main", "env-at")
+    env_cookies = load_cookies(tmp_path / "nonexistent.env")
+    assert env_cookies["session-id"] == "env-sess"
+    assert env_cookies["ubid_main"] == "env-ubid"
+
+    # CRLF / null-byte injection rejected
+    try:
+        normalize_cookies({"session-id": "123\r\nX-Evil: 1", "ubid-main": "u1", "at-main": "a1"})
+        assert False, "Expected AuthError on CRLF cookie"
+    except AuthError:
+        pass
+
     try:
         validate_cookies({"session-id": "123"})
         assert False, "Expected AuthError"
@@ -63,7 +88,8 @@ def test_exact_md5_detection() -> None:
     nodes = [
         {"node_id": "n1", "name": "IMG_001.JPG", "media_type": "photo", "md5": "abc123", "size": 5000, "created_date": "2026-01-01", "capture_day": "2026-01-01"},
         {"node_id": "n2", "name": "IMG_001_copy.JPG", "media_type": "photo", "md5": "abc123", "size": 5000, "created_date": "2026-01-02", "capture_day": "2026-01-01"},
-        {"node_id": "n3", "name": "UNIQUE.JPG", "media_type": "photo", "md5": "zzz999", "size": 3000, "created_date": "2026-01-01", "capture_day": "2026-01-01"},
+        {"node_id": "n3", "name": "COLLISION_DIFF_SIZE.JPG", "media_type": "photo", "md5": "abc123", "size": 9999, "created_date": "2026-01-03", "capture_day": "2026-01-01"},
+        {"node_id": "n4", "name": "UNIQUE.JPG", "media_type": "photo", "md5": "zzz999", "size": 3000, "created_date": "2026-01-01", "capture_day": "2026-01-01"},
     ]
     groups, exact_ids = find_exact_duplicates(nodes)
     assert len(groups) == 1
